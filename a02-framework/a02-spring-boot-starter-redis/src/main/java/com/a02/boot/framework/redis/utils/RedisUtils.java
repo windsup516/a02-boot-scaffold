@@ -10,7 +10,9 @@ import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -401,6 +403,29 @@ public class RedisUtils {
     public static <T> Map<String, T> getCacheMap(final String key) {
         RMap<String, T> rMap = CLIENT.getMap(key);
         return rMap.readAllMap();
+    }
+
+    /**
+     * 分批扫描缓存 Map，按字段逐条处理，适合不需要同时保留所有值的导出或统计。
+     * 使用 Redis HSCAN，顺序不固定，可能重复返回字段，并发修改时不提供快照。
+     * 回调在调用线程执行，抛出异常会停止遍历并向调用方传播。
+     *
+     * @param key    缓存的键值
+     * @param count  每次扫描的 COUNT 提示值，必须为正数，实际返回数可能更大
+     * @param action 接收字段名和值的回调，键不存在时不调用
+     * @param <T>    字段值类型
+     * @throws IllegalArgumentException count 小于等于零时抛出
+     * @throws NullPointerException     action 为空时抛出
+     */
+    public static <T> void forEachCacheMapEntry(String key, int count, BiConsumer<? super String, ? super T> action) {
+        if (count <= 0) {
+            throw new IllegalArgumentException("count must be positive");
+        }
+        Objects.requireNonNull(action, "action");
+        RMap<String, T> map = CLIENT.getMap(key);
+        for (Map.Entry<String, T> entry : map.entrySet(count)) {
+            action.accept(entry.getKey(), entry.getValue());
+        }
     }
 
     /**
