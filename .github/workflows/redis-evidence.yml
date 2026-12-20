@@ -1,0 +1,42 @@
+name: Independent 298 verification
+on:
+  push:
+    branches: ['evidence/redis-hash-298']
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: github.repository == 'windsup516/a02-boot-scaffold' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Confirm source tree and run the project build
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          test "$(git ls-files | grep -vE '^(evidence/redis/|\.github/workflows/redis-evidence.yml$)' | wc -l)" -gt 0
+          idx="$RUNNER_TEMP/a02.index"
+          export GIT_INDEX_FILE="$idx"
+          git read-tree HEAD
+          git rm -qr --cached -- evidence/redis .github/workflows/redis-evidence.yml
+          actual=$(git write-tree)
+          echo "Project tree $actual"
+          test "$actual" = "0cbf4d1b21cee25398560fe3bba79cd4574cf323"
+          unset GIT_INDEX_FILE
+          mvn -B -ntp clean verify
+      - name: Use an isolated Redis and compare heap requirements
+        run: |
+          set -euo pipefail
+          if ! command -v redis-server >/dev/null || ! command -v redis-cli >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq redis-server redis-tools
+          fi
+          redis-server --version
+          python3 -u evidence/redis/run.py
